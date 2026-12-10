@@ -78,6 +78,13 @@ transition:transform .25s cubic-bezier(.2,1.4,.4,1),box-shadow .25s;animation:po
 .empty{background:rgba(255,255,255,.6);backdrop-filter:blur(6px);border:3px dashed rgba(123,92,255,.4);border-radius:26px;padding:50px 20px;text-align:center;color:var(--mut);font-weight:700}
 .empty b{display:block;color:var(--ink);font:600 24px Fredoka,sans-serif;margin-bottom:4px}
 .empty .bounce{width:60px;height:60px;margin:0 auto 14px;background:linear-gradient(135deg,#ff4fa3,#7b5cff);clip-path:polygon(50% 0,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%);animation:bob 1.6s ease-in-out infinite}
+/* tri + pastille */
+.sortbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 14px}
+.sortbar span{font-weight:800;font-size:15px;background:rgba(255,255,255,.75);border-radius:999px;padding:4px 12px}
+.sortbar button{min-height:38px;font-size:15px;padding:0 16px}
+.sortbar button.on{background:#2a1840;color:#fff;border-color:#2a1840}
+.dot{display:inline-block;width:12px;height:12px;border-radius:50%;background:#2f7bff;margin-left:8px;vertical-align:middle;box-shadow:0 0 0 3px rgba(47,123,255,.25);animation:pulse 2s ease-in-out infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 6px rgba(47,123,255,.08)}}
 /* fond perso */
 .bgimg{position:fixed;inset:0;z-index:0;background-size:cover;background-position:center;display:none}
 body.has-bg .bgimg{display:block}
@@ -153,6 +160,11 @@ body.has-bg .head span:empty{display:none}
 </div>
 
 <section class="wrap">
+  <div class="sortbar" id="sortbar">
+    <span>Trier :</span>
+    <button type="button" data-sort="recent">Récents</button>
+    <button type="button" data-sort="az">A → Z</button>
+  </div>
   <div id="tbl" class="tbl"></div>
 </section>
 
@@ -186,6 +198,10 @@ const $ = s => document.getElementById(s);
 const NC = 8;
 let col = null, data = [], loaded = false, editId = null, gif = '', busy = false;
 let F = null, fs = null, bgNew = null;
+let sortMode = 'recent';
+try { if (localStorage.getItem('dico-tri') === 'az') sortMode = 'az'; } catch (e) {}
+const last = d => Math.max(Number(d.m) || 0, Number(d.t) || 0);
+function showSort() { for (const b of document.querySelectorAll('[data-sort]')) b.classList.toggle('on', b.dataset.sort === sortMode); }
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const safeImg = u => typeof u === 'string' && (/^https:\/\/[^\s"'<>]+$/.test(u) || /^data:image\/(gif|png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(u)) ? u : '';
@@ -203,13 +219,13 @@ function render() {
   if (!loaded) return;
   const q = norm($('q').value.trim());
   const items = data.filter(d => !q || norm(d.x + ' ' + d.e).includes(q))
-    .sort((a, b) => norm(a.x).localeCompare(norm(b.x), 'fr'));
+    .sort(sortMode === 'az' ? (a, b) => norm(a.x).localeCompare(norm(b.x), 'fr') : (a, b) => last(b) - last(a));
   msg(data.length === 0 ? 'Aucune expression pour l’instant.' : data.length + ' expression' + (data.length > 1 ? 's' : ''));
   if (!data.length) { $('tbl').innerHTML = '<div class="empty"><div class="bounce"></div><b>C’est vide pour l’instant</b>Appuie sur « + Ajouter » pour mettre la première expression.</div>'; return; }
   if (!items.length) { $('tbl').innerHTML = '<div class="empty"><b>Rien trouvé</b>Essaie avec un autre mot.</div>'; return; }
   $('tbl').innerHTML = '<div class="head"><span>Expression</span><span>Explication</span><span></span></div>' + items.map((d, i) => {
     const img = safeImg(d.g), c = Number.isInteger(d.c) ? ((d.c % NC) + NC) % NC : 0;
-    return '<article class="row" style="background:var(--c' + c + ');animation-delay:' + Math.min(i, 12) * 60 + 'ms"><h2>' + esc(d.x) + '</h2><div><p class="ex">' + esc(d.e) + '</p>' +
+    return '<article class="row" style="background:var(--c' + c + ');animation-delay:' + Math.min(i, 12) * 60 + 'ms"><h2>' + esc(d.x) + (Number(d.m) > 0 ? '<span class="dot" title="Modifiée" aria-label="Modifiée"></span>' : '') + '</h2><div><p class="ex">' + esc(d.e) + '</p>' +
       (img ? '<img src="' + esc(img) + '" alt="GIF pour ' + esc(d.x) + '" loading="lazy" referrerpolicy="no-referrer">' : '') + '</div>' +
       '<div class="tools"><button type="button" data-ed="' + esc(d.id) + '">Modifier</button><button type="button" data-del="' + esc(d.id) + '">Supprimer</button></div></article>';
   }).join('');
@@ -233,6 +249,12 @@ function readAsDataURL(f) { return new Promise((ok, ko) => { const r = new FileR
 $('open').addEventListener('click', () => $('form').classList.contains('on') && !editId ? closeForm() : openForm(null));
 $('cancel').addEventListener('click', closeForm);
 $('q').addEventListener('input', render);
+$('sortbar').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-sort]'); if (!b) return;
+  sortMode = b.dataset.sort; showSort(); render();
+  try { localStorage.setItem('dico-tri', sortMode); } catch (e) {}
+});
+showSort();
 $('nogif').addEventListener('click', () => { gif = ''; $('fl').value = ''; $('fg').value = ''; showPrev(''); });
 $('fl').addEventListener('change', () => {
   $('ferr').hidden = true;
@@ -259,7 +281,7 @@ $('form').addEventListener('submit', async ev => {
   try {
     const g = safeImg(gif);
     if (editId) {
-      await F.updateDoc(F.doc(col, editId), { x, e, g });
+      await F.updateDoc(F.doc(col, editId), { x, e, g, m: Date.now() });
     } else {
       const last = data.slice().sort((a, b) => (b.t || 0) - (a.t || 0))[0];
       let c = data.length % NC; if (last && last.c === c) c = (c + 1) % NC;
@@ -365,7 +387,7 @@ if (firebaseConfig.apiKey === 'A_REMPLACER') {
     }, e => console.error(e));
     F.onSnapshot(col, snap => {
       clearTimeout(timer); loaded = true;
-      data = snap.docs.map(s => { const v = s.data() || {}; return { id: s.id, x: String(v.x || ''), e: String(v.e || ''), g: v.g || '', c: v.c, t: v.t }; }).filter(v => v.x);
+      data = snap.docs.map(s => { const v = s.data() || {}; return { id: s.id, x: String(v.x || ''), e: String(v.e || ''), g: v.g || '', c: v.c, t: v.t, m: v.m }; }).filter(v => v.x);
       render();
     }, e => { clearTimeout(timer); console.error(e); msg('Impossible de charger les expressions (vérifie les règles Firestore).'); });
   } catch (e) { clearTimeout(timer); console.error(e); msg('Impossible de se connecter à la base de données.'); }
