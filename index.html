@@ -399,7 +399,7 @@ background-size:190px 170px,230px 210px,270px 250px,150px 130px;background-posit
 <div class="bgimg" id="bgimg" aria-hidden="true"></div>
 <div class="scene" id="scene" aria-hidden="true"></div>
 <div class="space" id="space" aria-hidden="true"></div>
-<div class="fxlayer" id="fx" aria-hidden="true"></div>
+<div class="fxlayer" id="fxlayer" aria-hidden="true"></div>
 
 <header class="top wrap">
   <div class="card">
@@ -754,7 +754,7 @@ background-size:190px 170px,230px 210px,270px 250px,150px 130px;background-posit
   };
 
   // ---------- petit effet à l'endroit touché ----------
-  const fxl = document.getElementById('fx');
+  const fxl = document.getElementById('fxlayer');
   function burst(x, y) {
     const d = document.documentElement.dataset.design, box = document.createElement('div');
     box.className = 'fxbox'; box.style.left = x + 'px'; box.style.top = y + 'px';
@@ -866,7 +866,36 @@ const colorOf = d => isHex(d.k) ? d.k : OLD[Number.isInteger(d.c) ? ((d.c % 8) +
 function mix(hex, w) { const n = parseInt(hex.slice(1), 16); const r = n >> 16, g = (n >> 8) & 255, b = n & 255; const f = v => Math.round(v + (255 - v) * w); return 'rgb(' + f(r) + ',' + f(g) + ',' + f(b) + ')'; }
 function inkFor(hex) { const n = parseInt(hex.slice(1), 16); const L = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; return L > 0.6 ? '#2a1840' : '#ffffff'; }
 const paint = hex => '--k:' + hex;
-const dotHtml = d => Number(d.m) > 0 ? '<span class="dot" title="Modifiée" aria-label="Modifiée"></span>' : '';
+// ----- Pastille "modifiée" : visible tant que TU n'as pas vu la modif -----
+let seen = {};
+try { seen = JSON.parse(localStorage.getItem('dico-vu') || '{}') || {}; } catch (e) { seen = {}; }
+const isNew = d => !!d && Number(d.m) > 0 && Number(seen[d.id] || 0) < Number(d.m);
+const dotHtml = d => isNew(d) ? '<span class="dot" title="Modifiée" aria-label="Modifiée"></span>' : '';
+function markSeen(id) {
+  const d = data.find(i => i.id === id);
+  if (!isNew(d)) return;
+  seen[id] = Number(d.m);
+  try { localStorage.setItem('dico-vu', JSON.stringify(seen)); } catch (e) {}
+  for (const el of document.querySelectorAll('[data-id="' + CSS.escape(id) + '"] .dot')) el.remove();
+  if (openId === id) for (const el of $('mcard').querySelectorAll('h2 .dot')) el.remove();
+}
+// Liste : une expression est "vue" quand elle reste 1,5 s à l'écran
+let seenObs = null;
+const seenTimers = new Map();
+function watchSeen() {
+  if (seenObs) seenObs.disconnect();
+  for (const t of seenTimers.values()) clearTimeout(t);
+  seenTimers.clear();
+  if (!('IntersectionObserver' in window)) return;
+  seenObs = new IntersectionObserver(entries => {
+    for (const en of entries) {
+      const id = en.target.dataset.id;
+      if (en.isIntersecting) { if (!seenTimers.has(id)) seenTimers.set(id, setTimeout(() => { seenTimers.delete(id); markSeen(id); }, 1500)); }
+      else { clearTimeout(seenTimers.get(id)); seenTimers.delete(id); }
+    }
+  }, { threshold: 0.6 });
+  for (const r of document.querySelectorAll('#tbl .row')) if (r.querySelector('.dot')) seenObs.observe(r);
+}
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const safeImg = u => typeof u === 'string' && (/^https:\/\/[^\s"'<>]+$/.test(u) || /^data:image\/(gif|png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(u)) ? u : '';
@@ -898,10 +927,11 @@ function render() {
   if (!items.length) { $('tbl').innerHTML = '<div class="empty"><b>Rien trouvé</b>Essaie avec un autre mot.</div>'; return; }
   $('tbl').innerHTML = '<div class="head"><span>Expression</span><span>Explication</span><span></span></div>' + items.map((d, i) => {
     const img = safeImg(d.g);
-    return '<article class="row" style="' + paint(colorOf(d)) + ';animation-delay:' + Math.min(i, 12) * 40 + 'ms"><h2>' + esc(d.x) + dotHtml(d) + '</h2><div><p class="ex">' + esc(d.e) + '</p>' +
+    return '<article class="row" data-id="' + esc(d.id) + '" style="' + paint(colorOf(d)) + ';animation-delay:' + Math.min(i, 12) * 40 + 'ms"><h2>' + esc(d.x) + dotHtml(d) + '</h2><div><p class="ex">' + esc(d.e) + '</p>' +
       (img ? '<img src="' + esc(img) + '" alt="GIF pour ' + esc(d.x) + '" loading="lazy" referrerpolicy="no-referrer">' : '') + '</div>' +
       '<div class="side">' + votesHtml(d) + '<div class="tools"><button type="button" data-ed="' + esc(d.id) + '">Modifier</button><button type="button" data-del="' + esc(d.id) + '">Supprimer</button></div></div></article>';
   }).join('');
+  watchSeen();
 }
 
 // ===== Planète d'expressions =====
@@ -1016,7 +1046,7 @@ function nextCard(dir, val) {
   DK.idx++; DK.flipped = false;
   setTimeout(drawDeck, 320);
 }
-function flipTop() { const el = topCard(); if (!el) return; DK.flipped = !DK.flipped; el.classList.toggle('flipped', DK.flipped); }
+function flipTop() { const el = topCard(); if (!el) return; DK.flipped = !DK.flipped; el.classList.toggle('flipped', DK.flipped); if (DK.flipped) { const id = el.dataset.id; setTimeout(() => markSeen(id), 700); } }
 $('deck').addEventListener('pointerdown', ev => {
   if (ev.target.closest('button')) return;
   const el = ev.target.closest('.dcard'); if (!el || el !== topCard()) return;
@@ -1068,6 +1098,7 @@ function openDetail(id) {
     (img ? '<img src="' + esc(img) + '" alt="GIF pour ' + esc(d.x) + '" referrerpolicy="no-referrer">' : '') +
     votesHtml(d) + '<div class="tools"><button type="button" data-ed="' + esc(d.id) + '">Modifier</button><button type="button" data-del="' + esc(d.id) + '">Supprimer</button><button type="button" data-close="1">Fermer</button></div>';
   $('modal').hidden = false;
+  setTimeout(() => { if (openId === id) markSeen(id); }, 1200);
 }
 function closeDetail() { $('modal').hidden = true; openId = null; }
 document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !$('modal').hidden) closeDetail(); });
@@ -1127,7 +1158,9 @@ $('form').addEventListener('submit', async ev => {
     const g = safeImg(gif);
     const k = isHex($('fcol').value) ? $('fcol').value.toLowerCase() : NICE[0];
     if (editId) {
-      await F.updateDoc(F.doc(col, editId), { x, e, g, k, m: Date.now() });
+      const m = Date.now();
+      seen[editId] = m; try { localStorage.setItem('dico-vu', JSON.stringify(seen)); } catch (e3) {}
+      await F.updateDoc(F.doc(col, editId), { x, e, g, k, m });
     } else {
       const id = 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
       await F.setDoc(F.doc(col, id), { x, e, g, k, t: Date.now() });
